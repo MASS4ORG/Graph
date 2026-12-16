@@ -111,13 +111,13 @@ sealed class ControlBehaviorRule(ControlSemantics semantics) : IGraphRule
 {
     public void Validate(GraphValidationContext context)
     {
-        foreach (var node in context.AffectedNodes)
+        foreach (var node in context.AffectedNodes.Where(IsUnbound))
         {
-            if (node.Ports.Any(ControlSemantics.IsExec) && !semantics.TryGetBehavior(node.TypeId, out _))
-            {
-                context.Report(new(ControlDiagnosticIds.UnboundExecNode, DiagnosticSeverity.Warning, node.Id,
-                    "This node has exec ports but no control behavior; execution stops here."));
-            }
+            context.Report(new(ControlDiagnosticIds.UnboundExecNode, DiagnosticSeverity.Warning, node.Id,
+                "This node has exec ports but no control behavior; execution stops here."));
         }
     }
+
+    bool IsUnbound(GraphNode node) =>
+        node.Ports.Any(ControlSemantics.IsExec) && !semantics.TryGetBehavior(node.TypeId, out _);
 }

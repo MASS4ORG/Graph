@@ -186,6 +186,22 @@ public class DataflowTests
     }
 
     [Test]
+    public async Task IsolatedWildcardNodeReportsOneUnresolvedWarning()
+    {
+        var data = CreateDataflow();
+        var editor = CreateEditor(data);
+        var relay = editor.AddNode(Relay);
+        editor.AddNode(Scale);
+
+        var warnings = GraphValidator.Validate(editor.Document, data.Rules)
+            .Where(d => d.Id == DataflowDiagnosticIds.TypeUnresolved).ToArray();
+
+        await Assert.That(warnings.Length).IsEqualTo(1);
+        await Assert.That(warnings[0].ElementId).IsEqualTo(relay.NodeId);
+        await Assert.That(warnings[0].Severity).IsEqualTo(DiagnosticSeverity.Warning);
+    }
+
+    [Test]
     public async Task WildcardPortsInferTheirTypes()
     {
         var data = CreateDataflow();

@@ -8,7 +8,7 @@
         <IsPackable>false</IsPackable>
         <IsAotCompatible>true</IsAotCompatible>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
-        <!-- true consumes the packed analyzer from artifacts/packages, as an external user assembly would. -->
+        <!-- true consumes the packed analyzer from .artifacts/dist/packages, as an external user assembly would. -->
         <UseAnalyzerPackage Condition="'$(UseAnalyzerPackage)' == ''">false</UseAnalyzerPackage>
     </PropertyGroup>
 
@@ -21,7 +21,7 @@
     </ItemGroup>
 
     <PropertyGroup Condition="'$(UseAnalyzerPackage)' == 'true'">
-        <RestoreAdditionalProjectSources>$(MSBuildThisFileDirectory)../../artifacts/packages</RestoreAdditionalProjectSources>
+        <RestoreAdditionalProjectSources>$(MSBuildThisFileDirectory)../../.artifacts/dist/packages</RestoreAdditionalProjectSources>
     </PropertyGroup>
 
     <ItemGroup Condition="'$(UseAnalyzerPackage)' == 'true'">

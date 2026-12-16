@@ -17,7 +17,7 @@ sealed class TypeInference
     /// <summary>Concrete types of the wildcard ports that could be inferred.</summary>
     public Dictionary<ElementId, StableId> Resolved { get; } = [];
 
-    /// <summary>Conflicts (errors) and connected wildcard nodes without a concrete type (warnings).</summary>
+    /// <summary>Conflicts (errors) and wildcard nodes without a concrete type (warnings).</summary>
     public List<Diagnostic> Diagnostics { get; } = [];
 
     public static TypeInference Run(DataflowSemantics semantics, GraphDocument document)
@@ -25,6 +25,10 @@ sealed class TypeInference
         var inference = new TypeInference();
         foreach (var node in document.Nodes.OrderBy(static node => node.Id))
         {
+            if (node.Ports.Any(port => IsWildcard(document, port)))
+            {
+                inference.VariableOf(node.Id);
+            }
             if (DataflowNodes.TryGetVariable(document, node, out var variable))
             {
                 inference.Bind(inference.Find(inference.VariableOf(node.Id)), variable.TypeId, node.Id);
