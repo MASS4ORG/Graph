@@ -17,10 +17,12 @@ public static class Subgraphs
             .OrderBy(static variable => variable.Scope)
             .ThenBy(static variable => variable.Name, StringComparer.Ordinal)
             .ThenBy(static variable => variable.Id)
-            .Select(static variable => variable.Scope == VariableScope.Input
-                ? PortDeclaration.Input(new(variable.Id.Value), variable.Name, variable.TypeId)
-                : PortDeclaration.Output(new(variable.Id.Value), variable.Name, variable.TypeId))
+            .Select(ToPort)
             .ToArray();
         return new(subgraph.AssetId, displayName, ports);
     }
+
+    static PortDeclaration ToPort(GraphVariable variable) => variable.Scope == VariableScope.Input
+        ? PortDeclaration.Input(new(variable.Id.Value), variable.Name, variable.TypeId)
+        : PortDeclaration.Output(new(variable.Id.Value), variable.Name, variable.TypeId);
 }

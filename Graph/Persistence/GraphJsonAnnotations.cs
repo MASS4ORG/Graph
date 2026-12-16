@@ -49,7 +49,7 @@ public static partial class GraphJson
             (AnnotationKind.Integer, JsonValueKind.Number) when value.TryGetInt32(out var integer) => integer,
             (AnnotationKind.Number, JsonValueKind.Number) => value.GetDouble(),
             (AnnotationKind.Boolean, JsonValueKind.True or JsonValueKind.False) => value.GetBoolean(),
-            (AnnotationKind.Text, JsonValueKind.String) => value.GetString()!,
+            (AnnotationKind.Text, JsonValueKind.String) => value.GetString(),
             _ => null,
         };
         if (read is not null)

@@ -139,20 +139,35 @@ public static class StateNodes
         }
         var existing = node["annotations"] as JsonObject;
         var annotations = existing ?? [];
+        LiftTrigger(payload, annotations);
+        LiftPriority(payload, annotations);
+        node.Remove("payload");
+        AttachAnnotations(node, existing, annotations);
+        return node;
+    }
+
+    static void LiftTrigger(JsonObject payload, JsonObject annotations)
+    {
         if (payload["trigger"] is { } trigger)
         {
             annotations[Trigger.Id.ToString()] = trigger.DeepClone();
         }
+    }
+
+    static void LiftPriority(JsonObject payload, JsonObject annotations)
+    {
         if (payload["priority"] is { } priority && priority.GetValue<int>() != 0)
         {
             annotations[Priority.Id.ToString()] = priority.DeepClone();
         }
-        node.Remove("payload");
+    }
+
+    static void AttachAnnotations(JsonObject node, JsonObject? existing, JsonObject annotations)
+    {
         if (existing is null && annotations.Count > 0)
         {
             node["annotations"] = annotations;
         }
-        return node;
     }
 
     static StableId Id(int value) => new(new Guid($"4d415353-3447-5241-5048-{value:x12}"));

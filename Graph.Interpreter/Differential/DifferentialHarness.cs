@@ -24,25 +24,48 @@ public static class DifferentialHarness
         {
             return new(scenario.Name, reference.Name, candidate.Name, diagnostics, true, []);
         }
-        if (!expected.Graph.RequiredFeatures.ToHashSet().SetEquals(actual.Graph.RequiredFeatures))
+        if (!SameFeatures(reference, expected.Graph, candidate, actual.Graph, diagnostics))
         {
-            // Backends that read different host features cannot be compared meaningfully, so nothing runs.
-            diagnostics.Add(new(DifferentialDiagnosticIds.FeaturesDiffer, DiagnosticSeverity.Error, null,
-                $"{reference.Name} requires [{Names(expected.Graph)}] but {candidate.Name} requires " +
-                $"[{Names(actual.Graph)}]."));
             return new(scenario.Name, reference.Name, candidate.Name, diagnostics, false, []);
         }
         var left = Run.Start(expected.Graph, scenario, cancellation);
         var right = Run.Start(actual.Graph, scenario, cancellation);
         List<Divergence> divergences = [];
         Compare(left, right, 0, options, divergences);
+        await ReplayAsync(left, right, scenario, options, divergences);
+        return new(scenario.Name, reference.Name, candidate.Name, diagnostics, false, divergences);
+    }
+
+    // Backends that read different host features cannot be compared meaningfully, so nothing runs.
+    static bool SameFeatures(
+        IGraphBackend reference,
+        ICompiledGraph expected,
+        IGraphBackend candidate,
+        ICompiledGraph actual,
+        List<Diagnostic> diagnostics)
+    {
+        if (expected.RequiredFeatures.ToHashSet().SetEquals(actual.RequiredFeatures))
+        {
+            return true;
+        }
+        diagnostics.Add(new(DifferentialDiagnosticIds.FeaturesDiffer, DiagnosticSeverity.Error, null,
+            $"{reference.Name} requires [{Names(expected)}] but {candidate.Name} requires [{Names(actual)}]."));
+        return false;
+    }
+
+    static async ValueTask ReplayAsync(
+        Run left,
+        Run right,
+        Scenario scenario,
+        DifferentialOptions options,
+        List<Divergence> divergences)
+    {
         for (var step = 0; step < scenario.Steps.Count; step++)
         {
             await left.ApplyAsync(scenario.Steps[step]);
             await right.ApplyAsync(scenario.Steps[step]);
             Compare(left, right, step + 1, options, divergences);
         }
-        return new(scenario.Name, reference.Name, candidate.Name, diagnostics, false, divergences);
     }
 
     static void Compare(Run left, Run right, int step, DifferentialOptions options, List<Divergence> divergences)
@@ -51,20 +74,32 @@ public static class DifferentialHarness
         {
             var expected = left.Observe(instance);
             var actual = right.Observe(instance);
-            foreach (var (element, value) in expected)
-            {
-                if (!actual.Remove(element, out var other))
-                {
-                    divergences.Add(new(step, instance, element, value, null, "missing from the candidate"));
-                }
-                else if (!Same(value, other, options.Tolerance, options.Comparers))
-                {
-                    divergences.Add(new(step, instance, element, value, other, "values differ"));
-                }
-            }
+            CompareExpected(step, instance, expected, actual, options, divergences);
             foreach (var (element, value) in actual)
             {
                 divergences.Add(new(step, instance, element, null, value, "missing from the reference"));
+            }
+        }
+    }
+
+    // Removes each reference element from the candidate's observation, so whatever remains is candidate-only.
+    static void CompareExpected(
+        int step,
+        int instance,
+        Dictionary<ElementId, object?> expected,
+        Dictionary<ElementId, object?> actual,
+        DifferentialOptions options,
+        List<Divergence> divergences)
+    {
+        foreach (var (element, value) in expected)
+        {
+            if (!actual.Remove(element, out var other))
+            {
+                divergences.Add(new(step, instance, element, value, null, "missing from the candidate"));
+            }
+            else if (!Same(value, other, options.Tolerance, options.Comparers))
+            {
+                divergences.Add(new(step, instance, element, value, other, "values differ"));
             }
         }
     }
@@ -83,20 +118,22 @@ public static class DifferentialHarness
         {
             return comparer.Equals(expected, actual);
         }
-        return (expected, actual) switch
+        return expected switch
         {
-            (double a, double b) => Math.Abs(a - b) <= tolerance || a.Equals(b),
-            (float a, float b) => Math.Abs(a - b) <= tolerance || a.Equals(b),
+            double a when actual is double b => WithinTolerance(a, b, tolerance),
+            float a when actual is float b => WithinTolerance(a, b, tolerance),
             _ => Equals(expected, actual),
         };
     }
 
+    static bool WithinTolerance(double a, double b, double tolerance) => Math.Abs(a - b) <= tolerance || a.Equals(b);
+
+    static bool WithinTolerance(float a, float b, double tolerance) => Math.Abs(a - b) <= tolerance || a.Equals(b);
+
     static System.Collections.IEqualityComparer? ComparerFor(
         object? value,
         IReadOnlyDictionary<Type, System.Collections.IEqualityComparer>? comparers) =>
-        value is not null && comparers is not null && comparers.TryGetValue(value.GetType(), out var comparer)
-            ? comparer
-            : null;
+        value is null || comparers is null ? null : comparers.GetValueOrDefault(value.GetType());
 
     static string Names(ICompiledGraph graph) =>
         string.Join(", ", graph.RequiredFeatures.Select(static feature => feature.Name).Order());
@@ -119,13 +156,23 @@ public static class DifferentialHarness
             context.Cancellation = cancellation;
             context.Require(graph.RequiredFeatures);
             var instances = new InstanceBuffer(graph.InstanceLayout, scenario.InstanceCount);
-            var handles = new InstanceHandle[scenario.InstanceCount];
+            var handles = Allocate(graph, context, instances, scenario.InstanceCount);
+            return new(graph, context, time, instances, handles);
+        }
+
+        static InstanceHandle[] Allocate(
+            ICompiledGraph graph,
+            EvaluationContext context,
+            InstanceBuffer instances,
+            int count)
+        {
+            var handles = new InstanceHandle[count];
             for (var i = 0; i < handles.Length; i++)
             {
                 handles[i] = instances.Allocate();
                 graph.Initialize(context, instances, handles[i]);
             }
-            return new(graph, context, time, instances, handles);
+            return handles;
         }
 
         public async ValueTask ApplyAsync(ScenarioStep step)
@@ -162,15 +209,12 @@ public static class DifferentialHarness
 
         void ForTargets(int? instance, Action<InstanceHandle> action)
         {
-            if (instance is { } index)
-            {
-                action(handles[index]);
-                return;
-            }
-            foreach (var handle in handles)
+            foreach (var handle in TargetsOf(instance))
             {
                 action(handle);
             }
         }
+
+        IEnumerable<InstanceHandle> TargetsOf(int? instance) => instance is { } index ? [handles[index]] : handles;
     }
 }

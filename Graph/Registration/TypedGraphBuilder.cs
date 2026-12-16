@@ -36,12 +36,16 @@ public static class TypedGraphBuilder
     /// <summary>Validates a host input against its asset, persistent type and writable scope.</summary>
     public static void ValidateInput(GraphDocument document, ICompiledGraph graph, GraphVariable variable, StableId type)
     {
-        if (document.AssetId != graph.AssetId || variable.TypeId != type ||
-            variable.Scope is not (VariableScope.External or VariableScope.Input) || !document.Variables.Contains(variable))
+        if (!BelongsTo(document, graph, variable, type) || !IsWritableInput(variable.Scope))
         {
             throw new ArgumentException("The variable is not an input of this asset and type.", nameof(variable));
         }
     }
+
+    static bool BelongsTo(GraphDocument document, ICompiledGraph graph, GraphVariable variable, StableId type) =>
+        document.AssetId == graph.AssetId && variable.TypeId == type && document.Variables.Contains(variable);
+
+    static bool IsWritableInput(VariableScope scope) => scope is VariableScope.External or VariableScope.Input;
 }
 
 /// <summary>A typed external input resolved once against a compiled asset.</summary>

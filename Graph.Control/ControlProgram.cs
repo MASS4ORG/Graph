@@ -29,18 +29,9 @@ public sealed class ControlProgram
         this.ports = ports;
         this.targets = targets;
         this.data = data;
-        nodeIndex = new(nodes.Length);
-        List<int> entries = [];
-        for (var i = 0; i < nodes.Length; i++)
-        {
-            nodeIndex.Add(nodes[i].Node.Id, i);
-            if (nodes[i].Behavior is { IsTickEntry: true })
-            {
-                entries.Add(i);
-            }
-        }
-        tickEntries = [.. entries];
-        RequiredFeatures = [.. nodes.SelectMany(static node => node.Behavior?.RequiredFeatures ?? []).Distinct()];
+        nodeIndex = nodes.Select(static (entry, index) => (entry.Node.Id, index)).ToDictionary();
+        tickEntries = TickEntries(nodes);
+        RequiredFeatures = RequiredFeaturesOf(nodes);
     }
 
     /// <summary>Context features the document's control nodes read.</summary>
@@ -50,15 +41,7 @@ public sealed class ControlProgram
     public ControlRunResult Tick(EvaluationContext context, InstanceBuffer instances, InstanceHandle instance)
     {
         data?.BeginEvaluation(instances, instance);
-        foreach (var entry in tickEntries)
-        {
-            var result = Execute(context, instances, instance, entry);
-            if (result != ControlRunResult.Completed)
-            {
-                return result;
-            }
-        }
-        return ControlRunResult.Completed;
+        return RunEntries(context, instances, instance, tickEntries);
     }
 
     /// <summary>Runs from one entry node, for example when the host raises the event it represents.</summary>
@@ -88,20 +71,40 @@ public sealed class ControlProgram
         for (var i = 0; i < graphNodes.Length; i++)
         {
             nodes[i] = CreateNode(semantics, graphNodes[i], layout, ports.Count);
-            foreach (var port in graphNodes[i].Ports)
-            {
-                ports.Add(CreatePort(document, port, indexOf, targets, data));
-            }
+            CreatePorts(document, graphNodes[i], indexOf, ports, targets, data);
         }
         return new(semantics, nodes, [.. ports], [.. targets], data);
     }
+
+    static int[] TickEntries(NodeEntry[] nodes) =>
+        [.. Enumerable.Range(0, nodes.Length).Where(index => nodes[index].Behavior is { IsTickEntry: true })];
+
+    static Type[] RequiredFeaturesOf(NodeEntry[] nodes) =>
+        [.. nodes.Where(static node => node.Behavior is not null)
+            .SelectMany(static node => node.Behavior!.RequiredFeatures).Distinct()];
 
     static NodeEntry CreateNode(ControlSemantics semantics, GraphNode node, InstanceLayoutBuilder layout, int firstPort)
     {
         semantics.TryGetBehavior(node.TypeId, out var behavior);
         var size = behavior?.MemorySize ?? 0;
-        var memory = size > 0 ? layout.AddArray<long>((size + 7) / 8).Offset : 0;
-        return new(node, behavior, firstPort, memory, size);
+        return new(node, behavior, firstPort, AllocateMemory(layout, size), size);
+    }
+
+    static int AllocateMemory(InstanceLayoutBuilder layout, int size) =>
+        size > 0 ? layout.AddArray<long>((size + 7) / 8).Offset : 0;
+
+    static void CreatePorts(
+        GraphDocument document,
+        GraphNode node,
+        Dictionary<ElementId, int> indexOf,
+        List<PortEntry> ports,
+        List<int> targets,
+        IDataPlane? data)
+    {
+        foreach (var port in node.Ports)
+        {
+            ports.Add(CreatePort(document, port, indexOf, targets, data));
+        }
     }
 
     /// <summary>Lists exec targets in node identity order and resolves the data-plane index of a port.</summary>
@@ -116,14 +119,19 @@ public sealed class ControlProgram
         var isExecOutput = ControlSemantics.IsExec(port) && port.Direction == PortDirection.Output;
         if (isExecOutput)
         {
-            targets.AddRange(document.GetEdges(port.Id)
-                .Select(edge => document.GetPort(edge.Target).NodeId)
-                .Order()
-                .Select(target => indexOf[target]));
+            targets.AddRange(ExecTargets(document, port, indexOf));
         }
-        var dataPort = data is not null && data.TryResolve(port.Id, out var resolved) ? resolved : -1;
-        return new(isExecOutput, first, targets.Count - first, dataPort);
+        return new(isExecOutput, first, targets.Count - first, ResolveDataPort(port, data));
     }
+
+    static IEnumerable<int> ExecTargets(GraphDocument document, GraphPort port, Dictionary<ElementId, int> indexOf) =>
+        document.GetEdges(port.Id)
+            .Select(edge => document.GetPort(edge.Target).NodeId)
+            .Order()
+            .Select(target => indexOf[target]);
+
+    static int ResolveDataPort(GraphPort port, IDataPlane? data) =>
+        data is not null && data.TryResolve(port.Id, out var resolved) ? resolved : -1;
 
     internal GraphNode NodeAt(int node) => nodes[node].Node;
 
@@ -132,19 +140,33 @@ public sealed class ControlProgram
     internal IDataPlane Data(int node, int port, out int index)
     {
         index = ports[nodes[node].FirstPort + port].DataPort;
-        if (data is null || index < 0)
-        {
-            throw new InvalidOperationException("The port carries no data, or the program has no data plane.");
-        }
-        return data;
+        return data is not null && index >= 0
+            ? data
+            : throw new InvalidOperationException("The port carries no data, or the program has no data plane.");
     }
 
     internal void CheckExecOutput(int node, int port)
     {
-        if ((uint)port >= (uint)nodes[node].Node.Ports.Count || !ports[nodes[node].FirstPort + port].IsExecOutput)
+        if (!IsExecOutput(node, port))
         {
             throw new InvalidOperationException($"Port {port} of the node is not an exec output.");
         }
+    }
+
+    bool IsExecOutput(int node, int port) =>
+        (uint)port < (uint)nodes[node].Node.Ports.Count && ports[nodes[node].FirstPort + port].IsExecOutput;
+
+    ControlRunResult RunEntries(EvaluationContext context, InstanceBuffer instances, InstanceHandle instance, int[] entries)
+    {
+        foreach (var entry in entries)
+        {
+            var result = Execute(context, instances, instance, entry);
+            if (result != ControlRunResult.Completed)
+            {
+                return result;
+            }
+        }
+        return ControlRunResult.Completed;
     }
 
     ControlRunResult Execute(EvaluationContext context, InstanceBuffer instances, InstanceHandle instance, int start)
@@ -153,29 +175,8 @@ public sealed class ControlProgram
         var continuations = ArrayPool<int>.Shared.Rent(semantics.MaxContinuations);
         try
         {
-            var count = 1;
-            var steps = 0;
             stack[0] = start;
-            while (count > 0)
-            {
-                if (++steps > semantics.MaxStepsPerRun)
-                {
-                    return ControlRunResult.StepLimitExceeded;
-                }
-                var node = stack[--count];
-                if (nodes[node].Behavior is not { } behavior)
-                {
-                    continue;
-                }
-                var step = new ControlContext(this, context, instances, instance, node,
-                    continuations.AsSpan(0, semantics.MaxContinuations));
-                behavior.Execute(ref step);
-                if (!TryPush(node, ref step, stack, ref count))
-                {
-                    return ControlRunResult.StackOverflow;
-                }
-            }
-            return ControlRunResult.Completed;
+            return Drain(context, instances, instance, stack, continuations);
         }
         finally
         {
@@ -184,20 +185,70 @@ public sealed class ControlProgram
         }
     }
 
+    ControlRunResult Drain(
+        EvaluationContext context,
+        InstanceBuffer instances,
+        InstanceHandle instance,
+        int[] stack,
+        int[] continuations)
+    {
+        var count = 1;
+        for (var steps = 1; count > 0; steps++)
+        {
+            if (steps > semantics.MaxStepsPerRun)
+            {
+                return ControlRunResult.StepLimitExceeded;
+            }
+
+            var node = stack[--count];
+            if (nodes[node].Behavior is { } behavior
+                && !RunNode(behavior, node, context, instances, instance, continuations, stack, ref count))
+            {
+                return ControlRunResult.StackOverflow;
+            }
+        }
+        return ControlRunResult.Completed;
+    }
+
+    bool RunNode(
+        IControlNode behavior,
+        int node,
+        EvaluationContext context,
+        InstanceBuffer instances,
+        InstanceHandle instance,
+        int[] continuations,
+        int[] stack,
+        ref int count)
+    {
+        var step = new ControlContext(this, context, instances, instance, node,
+            continuations.AsSpan(0, semantics.MaxContinuations));
+        behavior.Execute(ref step);
+        return TryPush(node, ref step, stack, ref count);
+    }
+
     /// <summary>Pushes continuation targets in reverse so the first requested continuation runs first.</summary>
     bool TryPush(int node, ref ControlContext step, int[] stack, ref int count)
     {
         for (var c = step.Continued - 1; c >= 0; c--)
         {
             var port = ports[nodes[node].FirstPort + step.ContinuationAt(c)];
-            for (var t = port.TargetCount - 1; t >= 0; t--)
+            if (!PushTargets(port, stack, ref count))
             {
-                if (count == semantics.StackCapacity)
-                {
-                    return false;
-                }
-                stack[count++] = targets[port.FirstTarget + t];
+                return false;
             }
+        }
+        return true;
+    }
+
+    bool PushTargets(PortEntry port, int[] stack, ref int count)
+    {
+        for (var t = port.TargetCount - 1; t >= 0; t--)
+        {
+            if (count == semantics.StackCapacity)
+            {
+                return false;
+            }
+            stack[count++] = targets[port.FirstTarget + t];
         }
         return true;
     }
