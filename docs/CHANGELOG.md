@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.4.0] - 2026-12-30
 
+- Added: behaviour trees
+
+## [1.4.0] - 2026-12-30
+
 - Added: `MASS4.Graph.Behaviour`
 - Added: `IDataPlane` r/w blackboard variables
 - Fixed: variable reads and graph outputs coerce to the type they connect to
@@ -40,7 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - First commit
 
-[Unreleased]: https://github.com/MASS4ORG/Graph/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/MASS4ORG/Graph/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/MASS4ORG/Graph/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/MASS4ORG/Graph/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/MASS4ORG/Graph/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/MASS4ORG/Graph/compare/v1.0.0...v1.1.0
