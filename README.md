@@ -8,6 +8,7 @@ Headless, domain-neutral node graphs for material/shader graphs, state machines,
 - [MASS4.Graph.Dataflow](Graph.Dataflow/README.md): pull evaluation, per-instance caching, wildcard inference, conversions, variables and declared outputs.
 - [MASS4.Graph.Control](Graph.Control/README.md): explicit execution flow, ordered branches, behavior memory and bounded execution.
 - [MASS4.Graph.State](Graph.State/README.md): cyclic state machines, signals, guards, priorities, timers and transition migrations.
+- [MASS4.Graph.Behaviour](Graph.Behaviour/README.md): behaviour trees with reactive and utility composites, guards, subtrees and trees owned by states.
 - [MASS4.Graph.Interpreter](Graph.Interpreter/README.md): reference execution backend, live-edit sessions and differential harness.
 - [MASS4.Graph.Generator](Graph.Generator/README.md): analyzer package for compile-time registration, serializers, semantics bindings, diagnostics, typed editing helpers and generated backends for saved assets.
 

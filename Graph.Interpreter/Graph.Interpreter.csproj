@@ -13,7 +13,7 @@
         <AssemblyName>MASS4.Graph.Interpreter</AssemblyName>
         <RootNamespace>MASS4.Graph.Interpreter</RootNamespace>
         <PackageId>MASS4.Graph.Interpreter</PackageId>
-        <Description>Reference backend for MASS4.Graph: interprets dataflow, control and state documents with live edit, and compares backends with a differential test harness.</Description>
+        <Description>Reference backend for MASS4.Graph: interprets dataflow, control, state and behaviour-tree documents with live edit, and compares backends with a differential test harness.</Description>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <Copyright>©️ 2026 Bruno Massa</Copyright>
         <PackageProjectUrl>https://github.com/MASS4ORG/Graph</PackageProjectUrl>
@@ -32,6 +32,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\Graph.Behaviour\Graph.Behaviour.csproj" />
         <ProjectReference Include="..\Graph.Dataflow\Graph.Dataflow.csproj" />
         <ProjectReference Include="..\Graph.Control\Graph.Control.csproj" />
         <ProjectReference Include="..\Graph.State\Graph.State.csproj" />

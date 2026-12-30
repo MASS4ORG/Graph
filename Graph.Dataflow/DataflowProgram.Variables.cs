@@ -96,6 +96,32 @@ public sealed partial class DataflowProgram
         return true;
     }
 
+    /// <inheritdoc />
+    /// <exception cref="InvalidOperationException">The port and the variable hold different types.</exception>
+    public void CopyToVariable(
+        EvaluationContext context,
+        InstanceBuffer instances,
+        InstanceHandle instance,
+        int port,
+        ElementId variableId)
+    {
+        Prepare(context, instances, instance, port);
+        Coerce(instances, instance, port);
+        Copy(instances, instance, LocationOf(port), VariableAt(variableId));
+        Invalidate(instances, instance);
+    }
+
+    /// <inheritdoc />
+    /// <exception cref="InvalidOperationException">
+    /// The port is not a publishable output, or it and the variable hold different types.
+    /// </exception>
+    public void CopyFromVariable(InstanceBuffer instances, InstanceHandle instance, ElementId variableId, int port)
+    {
+        EnsureInitialized(instances, instance);
+        Copy(instances, instance, VariableAt(variableId), PublishTarget(port));
+        BeginEvaluation(instances, instance);
+    }
+
     /// <summary>Returns the current value of a declared output, evaluating whatever defines it.</summary>
     /// <exception cref="KeyNotFoundException">The document declares no such output.</exception>
     /// <exception cref="InvalidOperationException">The output is not of type <typeparamref name="T"/>.</exception>
@@ -144,12 +170,8 @@ public sealed partial class DataflowProgram
     public object? ReadBoxed(EvaluationContext context, InstanceBuffer instances, InstanceHandle instance, int port)
     {
         Prepare(context, instances, instance, port);
-        var entry = ports[port];
+        Coerce(instances, instance, port);
         var location = LocationOf(port);
-        if (entry.Coercion is { } coercion)
-        {
-            coercion.Apply(instances, instance, entry.CoercionSource, location.Offset);
-        }
         return location.Type.ReadBoxed(instances, instance, location.Offset);
     }
 

@@ -2,26 +2,32 @@ namespace MASS4.Graph.Interpreter;
 
 /// <summary>
 /// A document compiled by <see cref="GraphInterpreter"/>. One evaluation checks the required features, starts a new
-/// data evaluation, ticks the state machine by the context's <see cref="StateTime"/>, then runs control tick entries;
-/// it completes synchronously and allocates nothing.
+/// data evaluation, ticks the state machine by the context's <see cref="StateTime"/>, then the behaviour trees that
+/// always run and those the current state owns, then control tick entries. It completes synchronously and allocates
+/// nothing.
 /// </summary>
 public sealed class InterpretedGraph : ICompiledGraph
 {
     readonly (ElementId Port, int Index)[] ports;
+    readonly int[] triggers;
 
     internal InterpretedGraph(
         GraphDocument document,
         InstanceLayout layout,
         DataflowProgram data,
         StateMachineProgram? stateMachine,
+        BehaviourProgram? behaviour,
         ControlProgram? control)
     {
         AssetId = document.AssetId;
         InstanceLayout = layout;
         Data = data;
         StateMachine = stateMachine;
+        Behaviour = behaviour;
         Control = control;
-        RequiredFeatures = Features(data, stateMachine, control);
+        RequiredFeatures = Features(data, stateMachine, behaviour, control);
+        triggers = [.. (behaviour?.Signals ?? []).Select(signal =>
+            stateMachine is not null && stateMachine.TryResolveTrigger(signal, out var trigger) ? trigger.Index : -1)];
         ports = [.. document.Nodes
             .SelectMany(static node => node.Ports)
             .Where(static port => port.Direction == PortDirection.Output)
@@ -30,12 +36,20 @@ public sealed class InterpretedGraph : ICompiledGraph
             .Where(static output => output.Item2 >= 0)];
     }
 
-    static Type[] Features(DataflowProgram data, StateMachineProgram? stateMachine, ControlProgram? control)
+    static Type[] Features(
+        DataflowProgram data,
+        StateMachineProgram? stateMachine,
+        BehaviourProgram? behaviour,
+        ControlProgram? control)
     {
         IEnumerable<Type> features = data.RequiredFeatures;
         if (stateMachine is not null)
         {
             features = features.Concat(stateMachine.RequiredFeatures).Append(typeof(StateTime));
+        }
+        if (behaviour is not null)
+        {
+            features = features.Concat(behaviour.RequiredFeatures).Append(typeof(StateTime));
         }
         if (control is not null)
         {
@@ -51,7 +65,8 @@ public sealed class InterpretedGraph : ICompiledGraph
     public InstanceLayout InstanceLayout { get; }
 
     /// <inheritdoc />
-    /// <remarks>Includes <see cref="StateTime"/> whenever the document contains a state machine.</remarks>
+    /// <remarks>Includes <see cref="StateTime"/> whenever the document contains a state machine or a behaviour tree.
+    /// </remarks>
     public IReadOnlyList<Type> RequiredFeatures { get; }
 
     /// <inheritdoc />
@@ -62,6 +77,9 @@ public sealed class InterpretedGraph : ICompiledGraph
 
     /// <summary>The state machine program, when the document contains one.</summary>
     public StateMachineProgram? StateMachine { get; }
+
+    /// <summary>The behaviour-tree program, when the document contains trees.</summary>
+    public BehaviourProgram? Behaviour { get; }
 
     /// <summary>The control program, when the document contains control flow.</summary>
     public ControlProgram? Control { get; }
@@ -82,9 +100,11 @@ public sealed class InterpretedGraph : ICompiledGraph
         context.Cancellation.ThrowIfCancellationRequested();
         context.Require(RequiredFeatures);
         Data.BeginEvaluation(instances, instance);
-        if (StateMachine is not null)
+        var changed = StateMachine is not null &&
+                      StateMachine.Tick(context, instances, instance, context.Get<StateTime>().DeltaSeconds);
+        if (Behaviour is not null)
         {
-            StateMachine.Tick(context, instances, instance, context.Get<StateTime>().DeltaSeconds);
+            TickBehaviour(Behaviour, context, instances, instance, changed);
         }
         if (Control?.Tick(context, instances, instance) is { } result and not ControlRunResult.Completed)
         {
@@ -93,12 +113,42 @@ public sealed class InterpretedGraph : ICompiledGraph
         return ValueTask.CompletedTask;
     }
 
+    /// <summary>
+    /// Ticks the trees with the current state as their owner, then hands the signals leaves raised to the machine,
+    /// which checks them on its next tick.
+    /// </summary>
+    void TickBehaviour(
+        BehaviourProgram behaviour,
+        EvaluationContext context,
+        InstanceBuffer instances,
+        InstanceHandle instance,
+        bool changed)
+    {
+        ElementId? owner =
+            StateMachine is not null && StateMachine.TryGetCurrentState(instances, instance, out var state)
+                ? state.Id
+                : null;
+        behaviour.Tick(context, instances, instance, context.Get<StateTime>().DeltaSeconds, owner, changed);
+        for (var i = 0; i < triggers.Length; i++)
+        {
+            if (triggers[i] >= 0 && behaviour.IsPending(instances, instance, i))
+            {
+                StateMachine!.Raise(instances, instance, new(triggers[i]));
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void Stop(EvaluationContext context, InstanceBuffer instances, InstanceHandle instance) =>
+        Behaviour?.Interrupt(context, instances, instance);
+
     /// <inheritdoc />
     public bool Raise(InstanceBuffer instances, InstanceHandle instance, StableId signal)
     {
+        var heard = Behaviour is not null && Behaviour.Raise(instances, instance, signal);
         if (StateMachine is null || !StateMachine.TryResolveTrigger(signal, out var trigger))
         {
-            return false;
+            return heard;
         }
         StateMachine.Raise(instances, instance, trigger);
         return true;
@@ -129,7 +179,10 @@ public sealed class InterpretedGraph : ICompiledGraph
         where T : class => Data.ReadOutputReference<T>(context, instances, instance, output);
 
     /// <inheritdoc />
-    /// <remarks>Reports declared outputs under their variable identities, then every data output port.</remarks>
+    /// <remarks>
+    /// Reports declared outputs under their variable identities, then every data output port, the current state under
+    /// the entry node, and the status of each tree under its root or owner.
+    /// </remarks>
     public void Observe(
         EvaluationContext context,
         InstanceBuffer instances,
@@ -147,6 +200,10 @@ public sealed class InterpretedGraph : ICompiledGraph
         if (StateMachine is not null && StateMachine.TryGetCurrentState(instances, instance, out var state))
         {
             observations.Add(new(StateMachine.EntryNodeId, state.Id));
+        }
+        foreach (var tree in Behaviour?.Trees ?? [])
+        {
+            observations.Add(new(tree, Behaviour!.Status(instances, instance, tree)));
         }
     }
 }

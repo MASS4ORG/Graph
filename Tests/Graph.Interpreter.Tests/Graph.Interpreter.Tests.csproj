@@ -15,6 +15,7 @@
 
     <ItemGroup>
         <Compile Include="..\Graph.Semantics.Tests\Domain.cs" Link="Domain.cs"/>
+        <Compile Include="..\Graph.Semantics.Tests\BehaviourDomain.cs" Link="BehaviourDomain.cs"/>
     </ItemGroup>
 
     <ItemGroup>

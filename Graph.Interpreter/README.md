@@ -1,10 +1,10 @@
 # MASS4.Graph.Interpreter
 
-Reference backend and differential-test oracle for the core, dataflow, control and state packages. Targets `net10.0`; requires dataflow semantics and accepts optional control/state semantics. It compiles only the semantics in which the document participates.
+Reference backend and differential-test oracle for the core, dataflow, control, state and behaviour packages. Targets `net10.0`; requires dataflow semantics and accepts optional control/state/behaviour semantics. It compiles only the semantics in which the document participates.
 
 `GraphInterpreter.Compile(document)` or `CompileAsync(new GraphSource(document))` returns a graph and diagnostics. Check that the graph is present before allocating an `InstanceBuffer` from its layout. Register domain types separately; [generated modules](../Graph.Generator/README.md) can supply the registry and matching semantics.
 
-`InterpretedGraph` implements `ICompiledGraph`. Each evaluation starts a data epoch, ticks a participating state machine using `StateTime`, then runs control tick entries. Hosts provide every `RequiredFeatures` entry before initialization/evaluation. Missing features and control runaway fail explicitly. Use typed variable writes and declared-output reads on `ICompiledGraph` so host code can work with other backends.
+`InterpretedGraph` implements `ICompiledGraph`. Each evaluation starts a data epoch, ticks a participating state machine using `StateTime`, then the behaviour trees of the root and the current state, then runs control tick entries. Call `Stop` before releasing an instance, so that running behaviours let go of what they hold. Hosts provide every `RequiredFeatures` entry before initialization/evaluation. Missing features and control runaway fail explicitly. Use typed variable writes and declared-output reads on `ICompiledGraph` so host code can work with other backends.
 
 ## Live editing
 

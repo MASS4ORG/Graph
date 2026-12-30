@@ -119,6 +119,13 @@ public interface ICompiledGraph
     /// <exception cref="MissingFeatureException">A required feature is missing.</exception>
     ValueTask EvaluateAsync(EvaluationContext context, InstanceBuffer instances, InstanceHandle instance);
 
+    /// <summary>
+    /// Ends what an instance is doing before the host releases it, so that running behaviours let go of what they hold.
+    /// </summary>
+    void Stop(EvaluationContext context, InstanceBuffer instances, InstanceHandle instance)
+    {
+    }
+
     /// <summary>Returns the current value of a declared output, evaluating whatever it depends on.</summary>
     /// <exception cref="KeyNotFoundException">The graph declares no such output.</exception>
     /// <exception cref="InvalidOperationException">The output is not of type <typeparamref name="T"/>.</exception>

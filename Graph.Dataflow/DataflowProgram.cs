@@ -171,17 +171,17 @@ public sealed partial class DataflowProgram : DataflowFrame, IDataPlane
     /// <inheritdoc />
     protected internal override void Copy(InstanceBuffer instances, InstanceHandle instance, int node, int from, int to)
     {
-        var entry = ports[nodes[node].FirstPort + from];
-        var source = LocationOf(nodes[node].FirstPort + from);
-        var target = LocationOf(nodes[node].FirstPort + to);
+        var port = nodes[node].FirstPort + from;
+        Coerce(instances, instance, port);
+        Copy(instances, instance, LocationOf(port), LocationOf(nodes[node].FirstPort + to));
+    }
+
+    static void Copy(InstanceBuffer instances, InstanceHandle instance, ValueLocation source, ValueLocation target)
+    {
         if (source.Type.Storage != target.Type.Storage || source.Type.ClrType != target.Type.ClrType)
         {
             throw new InvalidOperationException(
-                $"Cannot copy {source.Type.ClrType.Name} values into a {target.Type.ClrType.Name} port.");
-        }
-        if (entry.Coercion is { } coercion)
-        {
-            coercion.Apply(instances, instance, entry.CoercionSource, source.Offset);
+                $"Cannot copy {source.Type.ClrType.Name} values to {target.Type.ClrType.Name}.");
         }
         source.Type.Copy(instances, instance, source.Offset, target.Offset);
     }
@@ -200,13 +200,18 @@ public sealed partial class DataflowProgram : DataflowFrame, IDataPlane
 
     T ReadPort<T>(InstanceBuffer instances, InstanceHandle instance, int port) where T : unmanaged
     {
-        var entry = ports[port];
-        var location = entry.Location ?? throw new InvalidOperationException("The port carries no data.");
-        if (entry.Coercion is { } coercion)
+        var location = LocationOf(port);
+        Coerce(instances, instance, port);
+        return location.Read<T>(instances, instance);
+    }
+
+    /// <summary>Converts the source value of an input whose edge joins two types.</summary>
+    void Coerce(InstanceBuffer instances, InstanceHandle instance, int port)
+    {
+        if (ports[port] is { Coercion: { } coercion, Location: { } location } entry)
         {
             coercion.Apply(instances, instance, entry.CoercionSource, location.Offset);
         }
-        return location.Read<T>(instances, instance);
     }
 
     void Prepare(EvaluationContext context, InstanceBuffer instances, InstanceHandle instance, int port)

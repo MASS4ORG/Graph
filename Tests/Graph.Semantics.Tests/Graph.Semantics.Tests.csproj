@@ -18,6 +18,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\..\Graph.Behaviour\Graph.Behaviour.csproj" />
         <ProjectReference Include="..\..\Graph.Control\Graph.Control.csproj" />
         <ProjectReference Include="..\..\Graph.Dataflow\Graph.Dataflow.csproj" />
         <ProjectReference Include="..\..\Graph.State\Graph.State.csproj" />

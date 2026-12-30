@@ -1,11 +1,13 @@
 using MASS4.Graph;
+using MASS4.Graph.Behaviour;
+using MASS4.Graph.Dataflow;
 using MASS4.Graph.Interpreter;
-using MASS4.Graph.Samples.Shader;
-using MASS4.Graph.Samples.Fsm;
 using MASS4.Graph.Samples.Compositor;
-using MASS4.Graph.Samples.Shader.Generated;
-using MASS4.Graph.Samples.Fsm.Generated;
 using MASS4.Graph.Samples.Compositor.Generated;
+using MASS4.Graph.Samples.Fsm;
+using MASS4.Graph.Samples.Fsm.Generated;
+using MASS4.Graph.Samples.Shader;
+using MASS4.Graph.Samples.Shader.Generated;
 
 var shader = new ShaderModule();
 var materials = new GraphTypeRegistry().Add(shader);
@@ -26,7 +28,9 @@ CheckCompiled("guard.graph.json", states, new(guard.CreateDataflow(), state: gua
     new EvaluationContext().Set(new MASS4.Graph.State.StateTime { DeltaSeconds = .1 }));
 CheckCompiled("composition.graph.json", frames, new(compositor.CreateDataflow()), CompositionGraph.Backend,
     new EvaluationContext().Set(new Timeline { Seconds = .5 }).Set(new RenderSettings { Width = 4, Height = 3 }));
-Console.WriteLine("Generated modules and backends registered, persisted, compiled and ran all three samples with reflection disabled.");
+CheckBehaviour();
+Console.WriteLine("The three generated samples and a behaviour tree registered, persisted, compiled and ran with " +
+                  "reflection disabled.");
 
 static void Check(GraphDocument document, GraphTypeRegistry registry, GraphInterpreter interpreter)
 {
@@ -53,6 +57,36 @@ static void CheckTypedTrigger(GuardExample example, GraphTypeRegistry registry, 
         throw new InvalidOperationException("Typed triggers failed the AOT contract.");
     }
     evaluation.GetAwaiter().GetResult();
+}
+
+static void CheckBehaviour()
+{
+    var registry = new GraphTypeRegistry();
+    BehaviourNodes.Register(registry);
+    var tree = Saved(registry, BehaviourNodes.Wait);
+    var subtree = BehaviourSubtrees.CreateNodeType(tree, "Subtree");
+    registry.NodeTypes.Register(subtree);
+    var document = Saved(registry, subtree);
+    var graph = new GraphInterpreter(new DataflowSemantics(), null, null, new BehaviourSemantics())
+        .Compile(BehaviourSubtrees.Inline(document, id => id == tree.AssetId ? tree : null)).Graph;
+    var seen = graph is null
+        ? []
+        : Run(graph, new EvaluationContext().Set(new MASS4.Graph.State.StateTime { DeltaSeconds = 2 }));
+    if (seen is not [{ Value: NodeStatus.Running }])
+    {
+        throw new InvalidOperationException("Behaviour trees failed the AOT contract.");
+    }
+}
+
+static GraphDocument Saved(GraphTypeRegistry registry, NodeType first)
+{
+    var editor = new GraphEditor(new(registry));
+    var root = new AddNodeCommand(BehaviourNodes.Root);
+    var child = new AddNodeCommand(first, first.DefaultPayload?.Invoke());
+    editor.Execute(root);
+    editor.Execute(child);
+    editor.Connect(root.PortId(BehaviourNodes.ChildKey), child.PortId(BehaviourNodes.ParentKey));
+    return GraphJson.Deserialize(GraphJson.Serialize(editor.Document), registry).Document!;
 }
 
 static void CheckCompiled(string asset, GraphTypeRegistry registry, GraphInterpreter interpreter, IGraphBackend backend,

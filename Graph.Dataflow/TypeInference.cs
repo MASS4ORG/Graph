@@ -36,7 +36,8 @@ sealed class TypeInference
         }
         foreach (var edge in document.Edges.OrderBy(static edge => edge.Id))
         {
-            if (semantics.IsDataEdge(document, edge, out var source, out var target))
+            if (semantics.IsDataEdge(document, edge, out var source, out var target) &&
+                !IsCoerced(semantics, document, source, target))
             {
                 inference.Unify(inference.TermOf(document, source), inference.TermOf(document, target), edge.Id);
             }
@@ -47,6 +48,17 @@ sealed class TypeInference
 
     Term TermOf(GraphDocument document, GraphPort port) =>
         IsWildcard(document, port) ? new(VariableOf(port.NodeId), default) : new(-1, port.TypeId);
+
+    /// <summary>Whether an edge converts between two types known without it, so it binds neither end.</summary>
+    static bool IsCoerced(DataflowSemantics semantics, GraphDocument document, GraphPort source, GraphPort target) =>
+        KnownType(document, source) is { } from && KnownType(document, target) is { } to &&
+        semantics.TryGetCoercion(from, to, out _);
+
+    /// <summary>The type a port has whatever it connects to; a variable node has its variable's.</summary>
+    static StableId? KnownType(GraphDocument document, GraphPort port) =>
+        !IsWildcard(document, port) ? port.TypeId
+        : DataflowNodes.TryGetVariable(document, document.GetNode(port.NodeId), out var variable) ? variable.TypeId
+        : null;
 
     int VariableOf(ElementId node)
     {

@@ -9,6 +9,7 @@
     </Project>
     <Project Path="Graph/Graph.csproj"/>
     <Project Path="Graph.Generator/Graph.Generator.csproj"/>
+    <Project Path="Graph.Behaviour/Graph.Behaviour.csproj"/>
     <Project Path="Graph.Control/Graph.Control.csproj"/>
     <Project Path="Graph.Dataflow/Graph.Dataflow.csproj"/>
     <Project Path="Graph.Interpreter/Graph.Interpreter.csproj"/>

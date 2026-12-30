@@ -26,4 +26,40 @@ public interface IDataPlane
 
     /// <summary>Sets an object output value produced outside the data plane; dependents recompute.</summary>
     void WriteReference<T>(InstanceBuffer instances, InstanceHandle instance, int port, T? value) where T : class;
+
+    /// <summary>Returns a blackboard variable's value; data planes without variables throw.</summary>
+    /// <exception cref="KeyNotFoundException">The document stores no such variable.</exception>
+    T GetVariable<T>(InstanceBuffer instances, InstanceHandle instance, ElementId variableId) where T : unmanaged =>
+        throw NoVariables();
+
+    /// <summary>Returns a blackboard variable's object value; data planes without variables throw.</summary>
+    /// <exception cref="KeyNotFoundException">The document stores no such variable.</exception>
+    T? GetVariableReference<T>(InstanceBuffer instances, InstanceHandle instance, ElementId variableId)
+        where T : class => throw NoVariables();
+
+    /// <summary>Sets a blackboard variable; values depending on it recompute.</summary>
+    /// <exception cref="KeyNotFoundException">The document stores no such variable.</exception>
+    void SetVariable<T>(InstanceBuffer instances, InstanceHandle instance, ElementId variableId, T value)
+        where T : unmanaged => throw NoVariables();
+
+    /// <summary>Sets an object blackboard variable; values depending on it recompute.</summary>
+    /// <exception cref="KeyNotFoundException">The document stores no such variable.</exception>
+    void SetVariableReference<T>(InstanceBuffer instances, InstanceHandle instance, ElementId variableId, T? value)
+        where T : class => throw NoVariables();
+
+    /// <summary>Stores a port's current value in a variable of the same type without naming that type.</summary>
+    /// <exception cref="InvalidOperationException">The port and the variable hold different types.</exception>
+    void CopyToVariable(
+        EvaluationContext context,
+        InstanceBuffer instances,
+        InstanceHandle instance,
+        int port,
+        ElementId variableId) => throw NoVariables();
+
+    /// <summary>Publishes a variable's value on an output of the same type without naming that type.</summary>
+    /// <exception cref="InvalidOperationException">The port and the variable hold different types.</exception>
+    void CopyFromVariable(InstanceBuffer instances, InstanceHandle instance, ElementId variableId, int port) =>
+        throw NoVariables();
+
+    private static NotSupportedException NoVariables() => new("This data plane stores no variables.");
 }

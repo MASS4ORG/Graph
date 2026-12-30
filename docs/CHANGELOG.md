@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-30
+
+- Added: `MASS4.Graph.Behaviour`
+- Added: `IDataPlane` r/w blackboard variables
+- Fixed: variable reads and graph outputs coerce to the type they connect to
+
 ## [1.3.0] - 2026-12-16
 
 - Added: nuke build workflows

@@ -77,6 +77,28 @@ public class BlackboardTests
     }
 
     [Test]
+    public async Task VariablesCoerceLikeOtherValues()
+    {
+        var data = CreateDataflow();
+        var editor = CreateEditor(data);
+        var count = Variable(editor, "count", Int, 3);
+        var total = new GraphVariable(ElementId.New(), "total", Number.Id, VariableScope.Output);
+        editor.Execute(new SetVariableCommand(total));
+        var read = editor.AddNode(DataflowNodes.GetVariable, new VariableReference(count.Id));
+        var doubled = editor.AddNode(Scale);
+        editor.Wire(read, 0, doubled, 0);
+        editor.Wire(read, 0, editor.AddNode(DataflowNodes.Output, new VariableReference(total.Id)), 0);
+        var layout = new InstanceLayoutBuilder();
+        var program = CompileData(data, editor.Document, layout);
+        var instances = new InstanceBuffer(layout.Build());
+        var instance = instances.Allocate();
+        var context = new EvaluationContext();
+
+        await Assert.That(program.Read<double>(context, instances, instance, doubled.Port(1))).IsEqualTo(6);
+        await Assert.That(program.ReadOutput<double>(context, instances, instance, total.Id)).IsEqualTo(3);
+    }
+
+    [Test]
     public async Task EditorsRejectBrokenOrMistypedVariableReads()
     {
         var data = CreateDataflow();

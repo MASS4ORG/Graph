@@ -104,8 +104,12 @@ public class CompositionTests
     [Test]
     public async Task SemanticsPackagesReferenceOnlyTheCore()
     {
-        string[] semantics = ["MASS4.Graph.Dataflow", "MASS4.Graph.Control", "MASS4.Graph.State"];
-        var assemblies = new[] { typeof(DataflowSemantics), typeof(ControlSemantics), typeof(StateSemantics) }
+        string[] semantics =
+            ["MASS4.Graph.Dataflow", "MASS4.Graph.Control", "MASS4.Graph.State", "MASS4.Graph.Behaviour"];
+        var assemblies = new[]
+            {
+                typeof(DataflowSemantics), typeof(ControlSemantics), typeof(StateSemantics), typeof(BehaviourSemantics),
+            }
             .Select(static type => type.Assembly);
 
         foreach (var assembly in assemblies)
